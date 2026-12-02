@@ -825,6 +825,23 @@ def handler(job):
     job_input = job["input"]
     job_id = job["id"]
 
+    infinitetalk_input = job_input
+    if isinstance(job_input, str):
+        try:
+            infinitetalk_input = json.loads(job_input)
+        except json.JSONDecodeError:
+            infinitetalk_input = None
+    if (
+        isinstance(infinitetalk_input, dict)
+        and "audio" in infinitetalk_input
+        and "image" in infinitetalk_input
+    ):
+        from infinitetalk_handler import handle_infinitetalk_job
+
+        return handle_infinitetalk_job(
+            {"id": job_id, "input": infinitetalk_input}
+        )
+
     # Make sure that the input is valid
     validated_data, error_message = validate_input(job_input)
     if error_message:

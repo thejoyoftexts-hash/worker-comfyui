@@ -46,6 +46,11 @@ RUN wget -qO- https://astral.sh/uv/install.sh | sh \
 
 # Use the virtual environment for all subsequent commands
 ENV PATH="/opt/venv/bin:${PATH}"
+ENV COMFYUI_DIR=/comfyui \
+    COMFYUI_INPUT_DIR=/comfyui/input \
+    OUTPUT_DIR=/tmp/infinitetalk_jobs \
+    SKIP_DEPENDENCY_SETUP=true \
+    PYTHONPATH=/opt/infinitetalk
 
 # Install comfy-cli + dependencies needed by it to install ComfyUI
 # comfy-cli is pinned: its install/torch-index behavior decides what lands in
@@ -58,6 +63,14 @@ RUN if [ -n "${CUDA_VERSION_FOR_COMFY}" ]; then \
     else \
       /usr/bin/yes | comfy --workspace /comfyui install --version "${COMFYUI_VERSION}" --nvidia; \
     fi
+
+# Install the custom nodes required by the bundled InfiniteTalk API workflow.
+RUN git clone https://github.com/kijai/ComfyUI-KJNodes.git /comfyui/custom_nodes/ComfyUI-KJNodes \
+    && git -C /comfyui/custom_nodes/ComfyUI-KJNodes checkout 6dfd2c2420260dbb321a3412b9f1dff439a0f2e3 \
+    && git clone https://github.com/kijai/ComfyUI-WanVideoWrapper.git /comfyui/custom_nodes/ComfyUI-WanVideoWrapper \
+    && git -C /comfyui/custom_nodes/ComfyUI-WanVideoWrapper checkout a7439db30bed0c5b5fa437d77ae8a7bb220dfd00 \
+    && git clone https://github.com/christian-byrne/audio-separation-nodes-comfyui.git /comfyui/custom_nodes/audio-separation-nodes-comfyui \
+    && git -C /comfyui/custom_nodes/audio-separation-nodes-comfyui checkout 31a4567726e035097cc2d1f767767908a6fda2ea
 
 # Upgrade PyTorch if needed (for newer CUDA versions)
 RUN if [ "$ENABLE_PYTORCH_UPGRADE" = "true" ]; then \
@@ -90,9 +103,13 @@ RUN uv pip install torch==2.11.0 torchvision==0.26.0 torchaudio==2.11.0 \
       --index-url https://download.pytorch.org/whl/cu128 \
     && uv pip install -r /comfyui/requirements.txt \
     && for r in /comfyui/custom_nodes/*/requirements.txt; do \
-         [ -f "$r" ] && uv pip install -r "$r" || true; \
+         if [ -f "$r" ]; then uv pip install -r "$r"; fi; \
        done \
-    && uv pip install "transformers>=4.50.3,<5" "huggingface-hub<1.0"
+    && uv pip install \
+      "transformers>=4.51.0,<5" \
+      "huggingface-hub>=0.30.0,<1.0" \
+      "diffusers>=0.32.0,<0.36.0" \
+      hf_xet
 
 # Build-time smoke test: actually start ComfyUI (imports the full node graph) so
 # a startup-breaking dependency is caught HERE, at build time, instead of as a
@@ -113,7 +130,10 @@ WORKDIR /
 RUN uv pip install runpod requests websocket-client
 
 # Add application code and scripts
-ADD src/start.sh src/network_volume.py handler.py test_input.json ./
+RUN mkdir -p /opt/infinitetalk /comfyui/workflows
+ADD src/start.sh src/network_volume.py src/infinitetalk_handler.py handler.py test_input.json ./
+ADD src/run_infinitetalk_chunks_colab.py /opt/infinitetalk/run_infinitetalk_chunks_colab.py
+ADD test_resources/workflows/infinitetalk_api.json /comfyui/workflows/infinitetalk_api.json
 RUN chmod +x /start.sh
 
 # Add script to install custom nodes

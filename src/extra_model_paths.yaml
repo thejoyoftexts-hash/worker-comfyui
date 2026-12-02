@@ -7,6 +7,9 @@ runpod_worker_comfy:
   controlnet: models/controlnet/
   embeddings: models/embeddings/
   loras: models/loras/
+  diffusion_models: models/unet/
+  text_encoders: models/clip/
+  wav2vec2: models/wav2vec2/
   upscale_models: models/upscale_models/
   vae: models/vae/
   unet: models/unet/
